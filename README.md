@@ -18,6 +18,17 @@ Our conclusion:
 
 > **Optimal planning stops at a few robots, so a fast method is needed. Prioritized planning stays fast at hundreds of robots, but whether it works depends strongly on crowding and on the warehouse: where robots stop, how wide the aisles are, and traffic rules. Changing the planning order helps once failures are detected quickly. The layout effect also holds for a newer planner (LaCAM). With continuous tasks and our simple planner, one-way aisles kept throughput growing with the fleet where two-way aisles congested.**
 
+## Contents
+
+1. [The problem](#the-problem)
+2. [Solutions compared](#solutions-compared)
+3. [Experiment](#experiment)
+4. [Results](#results)
+5. [Trade-offs](#trade-offs)
+6. [Verification](#verification)
+7. [How to run](#how-to-run)
+8. [References](#references)
+
 What this does and does not show: we measured these methods on benchmark maps; we did not reproduce any company's system. Amazon Science (Brown, 2022) states that even state-of-the-art multi-agent planning cannot plan fast enough for a thousand or more robots, and the Kiva Systems paper (Wurman, D'Andrea & Mountz, 2008, written before Amazon bought Kiva in 2012) states that the drive units use a standard implementation of A*. Our results are consistent with that choice, but they do not show which algorithm any company uses today. We compared with one newer fast planner (LaCAM) only through our own Python implementation of its basic form.
 
 ## Team
@@ -39,7 +50,7 @@ Robots move on a grid. At each time step a robot moves one cell up, down, left o
 
 A robot that has finished parks on its goal and keeps occupying it. All robots are planned once, together (one-shot MAPF); new tasks arriving over time are not modelled. The cost of a plan is the **sum of the times at which robots reach their goals for the last time**. This problem is called multi-agent path finding (MAPF).
 
-## Methods compared
+## Solutions compared
 
 | Method | Idea | Optimal? |
 | --- | --- | --- |
@@ -148,6 +159,10 @@ We repeated PP on `warehouse-10-20-10-2-1` from the MovingAI MAPF benchmark (161
 
 - PP still plans hundreds of robots in seconds to tens of seconds, in Python. The upper bound on its cost gap grows with crowding (the bound itself probably loosens as robots crowd).
 - Fixed-order PP failed 18 times (14 timeouts, 4 `blocked`). In all 14 timeouts, the robot being planned was cut off from its goal by robots parked before it, the same mechanism as the aisle layout above. Failed-robot-first rescued only 2 runs: after a timeout there was no time left to try another order.
+![Where robots stop](scale/endpoints.png)
+
+*Left: plans found by goal area and reordering variant. Right: median planning time (a timeout counts as 60 s). Source: [`scale/endpoints_results.csv`](scale/endpoints_results.csv), [`scale/endpoints_cutoff_shelf.csv`](scale/endpoints_cutoff_shelf.csv), [`scale/endpoints_cutoff_open.csv`](scale/endpoints_cutoff_open.csv).*
+
 - **Follow-up 1, where robots stop:** on new instances with goals restricted to the shelf aisles, fixed-order PP solved 0 of 20 at 200 and 300 robots; with goals restricted to the open side areas, 16 of 20 (Fisher exact p = 1.5 × 10⁻⁷), although those trips are longer. A control with the open-area goals limited to as many cells as the shelf area gave 14 of 20. At these sizes reordering did not make up for it.
 - **Follow-up 2, detect failure early:** a quick test for robots cut off by parked robots lets failed-robot-first try other orders before the time runs out: 44 → 49 of 60 instances solved (7 gained, 2 lost; not significant on its own, p = 0.18). With 20 more instances per size from 100 to 250 robots the gain is clear: 95 → 117 of 120 (23 gained, 1 lost, McNemar exact p = 3 × 10⁻⁶); at 300 robots it did not help. The test is conservative and fired on 15 of the 42 instances fixed-order PP had solved, which made planning slower: on instances solved both ways, the median time rose from 10.6 to 15.4 s at 200 robots and from 16.2 to 31.2 s at 250.
 - To make this size feasible, PP was re-implemented with hash-table reservations ([`scale/fast_pp.py`](scale/fast_pp.py)). It returns exactly the same paths as `mapf.py` on all 1,200 PP runs of the main experiment and on 12 runs on the benchmark map.
@@ -157,9 +172,34 @@ We repeated PP on `warehouse-10-20-10-2-1` from the MovingAI MAPF benchmark (161
 - **Newer planner (LaCAM):** our Python implementation of basic LaCAM, a planner that never gives up on a solvable instance, also solved 0 of 20 instances with goals in the shelf aisles at 200 and 300 robots, against 20 of 20 with goals in open areas (p = 1.5 × 10⁻¹¹). With open-area goals it was much faster than PP (under 1 s against 2.5–30 s), but its plans cost three to four times as much above the lower bound. With random endpoints it was slower than PP from 150 robots on and timed out more often at 200 and 250. It is not the authors' optimized code, so this is not a test of LaCAM's best performance.
 - **One-way aisles ("social rules"), one-shot:** with alternating one-way aisles in the shelf area, PP solved 0 of 50 instances with random endpoints or goals in the shelf aisles (two-way: 14 of 50, all with random endpoints; p = 0.00012). A likely reason: a robot parked in a one-way aisle closes it, and a quick check found a cut-off robot within a second on each of four instances. With goals in the open areas it solved 55 of 60 (two-way: 47 of 60; p = 0.057, not significant).
 - **Lifelong planning (tasks keep arriving):** robots get a new task as soon as they reach a goal, and all robots are replanned every 5 steps for a 10-step window (a simplified version of RHCR, Li et al. 2021, a framework written with Amazon Robotics researchers that also uses a one-way map for its sorting-centre experiments). With two-way aisles, 300 robots finished fewer tasks per step than 200 in every task setting, and up to 114 robots never finished a task. With one-way aisles throughput kept rising with the number of robots (tasks in shelf aisles: 1.23, 2.40, 3.46 tasks per step at 100, 200, 300 robots, against 1.32, 1.09, 0.80 two-way) and every robot finished tasks. At 200 and 300 robots every one-way run beat every two-way run in all six settings (Mann-Whitney exact p = 0.008 each). This reverses the one-shot result: there, a parked robot closes a one-way aisle for good; in lifelong operation robots leave their goals, and one-way rules most likely help by preventing robots meeting head-on (not traced individually). The size of the gap is specific to our simple planner; RHCR's authors ran stronger planners on a two-way warehouse map.
+![Lifelong throughput, one-way vs. two-way aisles](scale/lifelong.png)
+
+*Lifelong planning: tasks finished per time step, mean of 5 runs (bars: min to max). Source: [`scale/lifelong_results.csv`](scale/lifelong_results.csv).*
+
 - The LaCAM and one-way runs were made at the same time on a 2-core machine; a few successes finished close to the 60 s limit, so counts at 250 and 300 robots may depend on machine load.
 
 Details, limits and how to run: [`scale/README.md`](scale/README.md).
+
+## Trade-offs
+
+Every number below is taken from the sections above.
+
+| Method | Plan quality | Speed as robots are added | Can it fail on a solvable instance? | What we observed |
+| --- | --- | --- | --- | --- |
+| Joint A* | Optimal | Work multiplies with each robot (up to 5^k moves per step) | No, but it runs out of time | First timeout at 4 (aisle) and 6 (warehouse) robots |
+| CBS | Optimal | Better than Joint A*, still exponential in the worst case | No, but it runs out of time | Solved 0/20 at 12 (aisle) and 14 (warehouse) robots |
+| PP, fixed order | Not optimal: median gap 0–9.3% where measured, up to 44.9% | One search per robot | Yes | 96.5% success (warehouse) vs. 39.0% (aisle); hundreds of robots in seconds |
+| PP, failed robot first | Not optimal | Slower when it replans (median 2.1 s, aisle, 20 robots) | Yes, less often | Rescued 114 of 129 small-map failures |
+| Revised PP (RPP) | Not optimal; cost higher than PP on 21 of 193 instances | Same as PP | Not on well-formed instances (Čáp et al., 2015) | 200/200 on the well-formed warehouse layout, 39/200 on the aisle layout |
+| LaCAM (our Python version) | Far from optimal: its cost above the lower bound was 3–4 times PP's | Under 1 s where goals are in open areas | No in theory; it timed out in practice | 0/20 with goals in shelf aisles, 20/20 in open areas |
+
+The pattern behind the table:
+
+1. **Optimality costs exponential time.** Both optimal solvers stopped below 15 robots, while real warehouses run hundreds. Optimal planning is therefore not an option at that scale, whatever its cost advantage.
+2. **Speed costs completeness and some plan quality.** PP stays fast because it never revisits a robot that is already planned. The same choice is why it fails: a robot that parks early can wall off a later robot (sections 3 and 5), and the later robot cannot ask it to move.
+3. **The layout decides how much that matters.** When parked robots cannot block corridors (side bays, open areas, two-cell aisles), PP rarely fails, and RPP provably never fails. When they can, no planner we tried, PP or LaCAM, worked reliably. Changing where robots stop gave larger gains than changing the algorithm.
+4. **Reordering trades time for success.** It helps only when a failure is detected early enough to try another order (section 5, follow-up 2).
+5. **Traffic rules have opposite effects in one-shot and lifelong planning.** One-way aisles made one-shot PP fail where robots park in the aisles, but in continuous operation they kept throughput rising with the fleet size.
 
 ## Verification
 
@@ -204,16 +244,16 @@ The experiment package was written with the help of ChatGPT/Codex ([`AI_USAGE.md
 
 ## References
 
-- Silver (2005), *Cooperative Pathfinding*.
-- Standley (2010), *Finding Optimal Solutions to Cooperative Pathfinding Problems*.
-- Sharon et al. (2015), *Conflict-Based Search for Optimal Multi-Agent Pathfinding*.
-- Stern et al. (2019), *Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks* (source of the benchmark map).
-- Bennewitz, Burgard & Thrun (2002), *Finding and Optimizing Solvable Priority Schemes for Decoupled Path Planning Techniques for Teams of Mobile Robots*.
-- Čáp et al. (2015), *Prioritized Planning Algorithms for Trajectory Coordination of Multiple Mobile Robots*.
-- Wurman, D'Andrea & Mountz (2008), *Coordinating Hundreds of Cooperative, Autonomous Vehicles in Warehouses*, AI Magazine 29(1).
-- Brown (2022), *How Amazon robots navigate congestion*, Amazon Science, May 24, 2022.
-- Li, Tinka, Kiesel, Durham, Kumar & Koenig (2021), *Lifelong Multi-Agent Path Finding in Large-Scale Warehouses* (RHCR), AAAI. Tinka, Kiesel and Durham are with Amazon Robotics.
-- Okumura (2023), *LaCAM: Search-Based Algorithm for Quick Multi-Agent Pathfinding*, AAAI.
-- Okumura et al. (2022), *Priority Inheritance with Backtracking for Iterative Multi-Agent Path Finding* (PIBT), Artificial Intelligence.
+1. D. Silver (2005). *Cooperative Pathfinding*. Proc. AIIDE 2005.
+2. T. Standley (2010). *Finding Optimal Solutions to Cooperative Pathfinding Problems*. Proc. AAAI 2010, pp. 173–178.
+3. G. Sharon, R. Stern, A. Felner & N. Sturtevant (2015). *Conflict-Based Search for Optimal Multi-Agent Pathfinding*. Artificial Intelligence. [doi:10.1016/j.artint.2014.11.006](https://doi.org/10.1016/j.artint.2014.11.006)
+4. R. Stern et al. (2019). *Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks*. Proc. SoCS 2019. [arXiv:1906.08291](https://arxiv.org/abs/1906.08291). Benchmark maps: [MovingAI MAPF benchmarks](https://movingai.com/benchmarks/mapf/index.html).
+5. M. Bennewitz, W. Burgard & S. Thrun (2002). *Finding and Optimizing Solvable Priority Schemes for Decoupled Path Planning Techniques for Teams of Mobile Robots*. Robotics and Autonomous Systems 41(2–3), 89–99. [doi:10.1016/S0921-8890(02)00256-7](https://doi.org/10.1016/S0921-8890(02)00256-7)
+6. M. Čáp, P. Novák, A. Kleiner & M. Selecký (2015). *Prioritized Planning Algorithms for Trajectory Coordination of Multiple Mobile Robots*. IEEE Trans. Automation Science and Engineering 12(3), 835–849. [doi:10.1109/TASE.2015.2445780](https://doi.org/10.1109/TASE.2015.2445780)
+7. P. Wurman, R. D'Andrea & M. Mountz (2008). *Coordinating Hundreds of Cooperative, Autonomous Vehicles in Warehouses*. AI Magazine 29(1). [doi:10.1609/aimag.v29i1.2082](https://doi.org/10.1609/aimag.v29i1.2082)
+8. Brown (2022). *How Amazon robots navigate congestion*. Amazon Science, May 24, 2022. [Link](https://www.amazon.science/latest-news/how-amazon-robots-navigate-congestion)
+9. J. Li, A. Tinka, S. Kiesel, J. Durham, T. K. S. Kumar & S. Koenig (2021). *Lifelong Multi-Agent Path Finding in Large-Scale Warehouses* (RHCR). Proc. AAAI 2021. [arXiv:2005.07371](https://arxiv.org/abs/2005.07371). Tinka, Kiesel and Durham are with Amazon Robotics.
+10. K. Okumura (2023). *LaCAM: Search-Based Algorithm for Quick Multi-Agent Pathfinding*. Proc. AAAI 2023. [arXiv:2211.13432](https://arxiv.org/abs/2211.13432)
+11. K. Okumura, M. Machida, X. Défago & Y. Tamura (2022). *Priority Inheritance with Backtracking for Iterative Multi-Agent Path Finding* (PIBT). Artificial Intelligence. [arXiv:1901.11282](https://arxiv.org/abs/1901.11282)
 
 This is a small-scale educational study of published principles. It does not reproduce any company's maps, code or fleet sizes.
