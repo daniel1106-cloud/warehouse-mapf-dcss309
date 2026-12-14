@@ -2,6 +2,8 @@
 
 **DCSS309 Algorithms · Korea University Sejong · Group A4**
 
+**▶ Video: https://youtu.be/mwsnS9KRHQg**
+
 In a robotic fulfilment centre, many robots share the same narrow aisles, and every one of them needs a path that never collides with another. An optimal planner can find the cheapest set of paths, but its search grows exponentially with the number of robots. This project measures that trade-off on a small warehouse grid, repeats the prioritized-planning part on a standard benchmark warehouse map with up to 300 robots, and asks why companies use a fast, non-optimal method, *prioritized planning*, instead.
 
 ![No coordination vs. prioritized planning](presentation/side_by_side.gif)
